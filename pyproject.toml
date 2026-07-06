@@ -1,0 +1,15 @@
+[project]
+name = "le-wm"
+version = "0.1.0"
+description = "LeWorldModel reproduction code"
+readme = "README.md"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "datasets>=2.19",
+    "hdf5plugin>=7.0.0",
+    "stable-pretraining>=0.1.7",
+    "stable-worldmodel[env,train]>=0.1.1",
+]
+
+[tool.uv]
+package = false

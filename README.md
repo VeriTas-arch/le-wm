@@ -34,10 +34,8 @@ This codebase builds on [stable-worldmodel](https://github.com/galilai-group/sta
 **Installation:**
 
 ```bash
-uv venv --python=3.10
+uv sync
 source .venv/bin/activate
-uv pip install stable-worldmodel[train,env]
-uv pip install --upgrade "datasets>=2.19" hdf5plugin
 ```
 
 ## Data
