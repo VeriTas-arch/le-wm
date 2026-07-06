@@ -1,17 +1,20 @@
 import os
+import sys
 from functools import partial
 from pathlib import Path
 
 import hydra
 import lightning as pl
-import stable_pretraining as spt
-import stable_worldmodel as swm
 import torch
 from lightning.pytorch.loggers import WandbLogger
 from omegaconf import OmegaConf, open_dict
 
 from module import SIGReg
-from utils import get_column_normalizer, get_img_preprocessor, SaveCkptCallback
+
+torch.set_float32_matmul_precision("high")
+
+if any(arg == "--cfg" or arg.startswith("--cfg=") for arg in sys.argv):
+    OmegaConf.register_new_resolver("eval", eval, replace=True)
 
 
 def lejepa_forward(self, batch, stage, cfg):
@@ -38,14 +41,34 @@ def lejepa_forward(self, batch, stage, cfg):
     # LeWM loss
     output["pred_loss"] = (pred_emb - tgt_emb).pow(2).mean()
     output["sigreg_loss"]= self.sigreg(emb.transpose(0, 1))
-    output["loss"] = output["pred_loss"] + lambd * output["sigreg_loss"]  
+    output["loss"] = output["pred_loss"] + lambd * output["sigreg_loss"]
 
     losses_dict = {f"{stage}/{k}": v.detach() for k, v in output.items() if "loss" in k}
-    self.log_dict(losses_dict, on_step=True, sync_dist=True)
+    self.log_dict(
+        losses_dict,
+        on_step=True,
+        sync_dist=True,
+        batch_size=batch["pixels"].size(0),
+    )
     return output
+
+
+def resolve_loader_kwargs(loader_cfg):
+    kwargs = OmegaConf.to_container(loader_cfg, resolve=True)
+    if int(kwargs.get("num_workers", 0)) <= 0:
+        kwargs.pop("multiprocessing_context", None)
+        kwargs.pop("prefetch_factor", None)
+        kwargs["persistent_workers"] = False
+    return kwargs
+
 
 @hydra.main(version_base=None, config_path="./config/train", config_name="lewm")
 def run(cfg):
+    import stable_pretraining as spt
+    import stable_worldmodel as swm
+
+    from utils import get_column_normalizer, get_img_preprocessor, SaveCkptCallback
+
     #########################
     ##       dataset       ##
     #########################
@@ -57,7 +80,7 @@ def run(cfg):
         dataset_name, transform=None, cache_dir=cache_dir, **dataset_cfg
     )
     transforms = [get_img_preprocessor(source='pixels', target='pixels', img_size=cfg.img_size)]
-    
+
     with open_dict(cfg):
         for col in cfg.data.dataset.keys_to_load:
             if col.startswith("pixels"):
@@ -75,9 +98,21 @@ def run(cfg):
         dataset, lengths=[cfg.train_split, 1 - cfg.train_split], generator=rnd_gen
     )
 
-    train = torch.utils.data.DataLoader(train_set, **cfg.loader,shuffle=True, drop_last=True, generator=rnd_gen)
-    val = torch.utils.data.DataLoader(val_set, **cfg.loader, shuffle=False, drop_last=False)
-    
+    loader_kwargs = resolve_loader_kwargs(cfg.loader)
+    train = torch.utils.data.DataLoader(
+        train_set,
+        **loader_kwargs,
+        shuffle=True,
+        drop_last=True,
+        generator=rnd_gen,
+    )
+    val = torch.utils.data.DataLoader(
+        val_set,
+        **loader_kwargs,
+        shuffle=False,
+        drop_last=False,
+    )
+
     ##############################
     ##       model / optim      ##
     ##############################
@@ -99,6 +134,7 @@ def run(cfg):
         sigreg = SIGReg(**cfg.loss.sigreg.kwargs),
         forward=partial(lejepa_forward, cfg=cfg),
         optim=optimizers,
+        hparams=OmegaConf.to_container(cfg, resolve=True),
     )
 
     ##########################
@@ -136,6 +172,7 @@ def run(cfg):
         trainer=trainer,
         module=world_model,
         data=data_module,
+        seed=cfg.seed,
         ckpt_path=ckpt_path,
     )
 

@@ -34,7 +34,7 @@ class SIGReg(torch.nn.Module):
         err = (x_t.cos().mean(-3) - self.phi).square() + x_t.sin().mean(-3).square()
         statistic = (err @ self.weights) * proj.size(-2)
         return statistic.mean() # average over projections and time
-    
+
 class FeedForward(nn.Module):
     """FeedForward network used in Transformers"""
 
