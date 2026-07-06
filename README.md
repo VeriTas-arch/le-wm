@@ -1,4 +1,3 @@
-
 # LeWorldModel
 
 ## Stable End-to-End Joint-Embedding Predictive Architecture from Pixels
@@ -38,23 +37,40 @@ This codebase builds on [stable-worldmodel](https://github.com/galilai-group/sta
 uv venv --python=3.10
 source .venv/bin/activate
 uv pip install stable-worldmodel[train,env]
+uv pip install --upgrade "datasets>=2.19" hdf5plugin
 ```
 
 ## Data
 
-Datasets use the HDF5 format for fast loading. Download the data from [HuggingFace](https://huggingface.co/collections/quentinll/lewm) and decompress with:
+Datasets use the HDF5 format for fast loading. `stable_worldmodel` treats
+`$STABLEWM_HOME` as a cache root and looks for local datasets under
+`$STABLEWM_HOME/datasets/`.
+
+For this repository, a convenient local layout is:
 
 ```bash
-tar --zstd -xvf archive.tar.zst
+export STABLEWM_HOME=$PWD
 ```
 
-Place the extracted `.h5` files under `$STABLEWM_HOME` (defaults to `~/.stable-wm/`). You can override this path:
+Then place the extracted HDF5 files at:
 
 ```bash
-export STABLEWM_HOME=/path/to/your/storage
+$STABLEWM_HOME/datasets/pusht_expert_train.h5
+$STABLEWM_HOME/datasets/tworoom.h5
 ```
 
-Dataset names are specified without the `.h5` extension. For example, `config/train/data/pusht.yaml` references `pusht_expert_train`, which resolves to `$STABLEWM_HOME/pusht_expert_train.h5`.
+Download the data from [HuggingFace](https://huggingface.co/collections/quentinll/lewm).
+Depending on the archive, decompress with one of:
+
+```bash
+zstd -d -k pusht_expert_train.h5.zst -o $STABLEWM_HOME/datasets/pusht_expert_train.h5
+tar --zstd -xvf tworoom.tar.zst -C $STABLEWM_HOME/datasets
+```
+
+Training configs use file names such as `pusht_expert_train.h5` and
+`tworoom.h5`. Evaluation configs use dataset stems such as
+`pusht_expert_train`; `eval.py` passes them to `HDF5Dataset`, which appends
+`.h5` and resolves them under `$STABLEWM_HOME/datasets/`.
 
 ## Training
 
@@ -75,21 +91,54 @@ To launch training:
 python train.py data=pusht
 ```
 
-Checkpoints are saved to `$STABLEWM_HOME` upon completion.
+Checkpoints are saved under `$STABLEWM_HOME/checkpoints/<output_model_name>/`.
+By default, `output_model_name` is `${data.run_name}/lewm`, so each task gets
+its own eval-ready folder. For PushT, training writes:
+
+```text
+$STABLEWM_HOME/checkpoints/pusht/lewm/config.json
+$STABLEWM_HOME/checkpoints/pusht/lewm/weights.pt
+$STABLEWM_HOME/checkpoints/pusht/lewm/epochs/config.json
+$STABLEWM_HOME/checkpoints/pusht/lewm/epochs/weights_epoch_1.pt
+```
+
+The top-level `weights.pt` is overwritten at each save interval and can be
+loaded directly by `eval.py`. Historical epoch snapshots are kept under
+`epochs/`; load one explicitly with a path such as
+`policy=pusht/lewm/epochs/weights_epoch_100.pt`.
+
+To resume training from a Lightning checkpoint, pass an explicit checkpoint
+path:
+
+```bash
+python train.py data=pusht resume_ckpt=/path/to/last.ckpt
+```
 
 For baseline scripts, see the stable-worldmodel [scripts](https://github.com/galilai-group/stable-worldmodel/tree/main/scripts/train) folder.
 
 ## Planning
 
-Evaluation configs live under `config/eval/`. Set the `policy` field to the checkpoint path **relative to `$STABLEWM_HOME`**, without the `_object.ckpt` suffix:
+Evaluation configs live under `config/eval/`. Set the `policy` field to a
+checkpoint path **relative to `$STABLEWM_HOME/checkpoints/`**. The target must
+be either a `.pt` file with a neighboring `config.json`, or a folder containing
+exactly one `.pt` file and a `config.json`.
 
 ```bash
 # ✓ correct
 python eval.py --config-name=pusht.yaml policy=pusht/lewm
 
 # ✗ incorrect
-python eval.py --config-name=pusht.yaml policy=pusht/lewm_object.ckpt
+python eval.py --config-name=pusht.yaml policy=checkpoints/pusht/lewm
 ```
+
+For `policy=pusht/lewm`, `eval.py` loads:
+
+```text
+$STABLEWM_HOME/checkpoints/pusht/lewm/config.json
+$STABLEWM_HOME/checkpoints/pusht/lewm/weights.pt
+```
+
+Evaluation videos and metrics are written under `$STABLEWM_HOME/pusht/`.
 
 ## Pretrained Checkpoints
 
@@ -120,74 +169,51 @@ is available on [Google Drive](https://drive.google.com/drive/folders/1r31os0d4-
 
 ## Loading a checkpoint
 
-### From the Drive archive
+### Local loading format
 
-Each tar archive contains two files per checkpoint:
+The current `eval.py` uses `swm.wm.utils.load_pretrained(cfg.policy)`. In the
+installed `stable_worldmodel` API, local checkpoint paths are resolved under
+`$STABLEWM_HOME/checkpoints/` and use this layout:
 
-- `<name>_object.ckpt` — a serialized Python object for convenient loading; this is what `eval.py` and the `stable_worldmodel` API use
-- `<name>_weight.ckpt` — a weights-only checkpoint (`state_dict`) for cases where you want to load weights into your own model instance
+```text
+$STABLEWM_HOME/checkpoints/<task>/<name>/config.json
+$STABLEWM_HOME/checkpoints/<task>/<name>/weights.pt
+```
 
-Place the extracted files under `$STABLEWM_HOME/` and load via:
+Load the model directly with:
 
 ```python
 import stable_worldmodel as swm
 
-# Load the cost model (for MPC)
-cost = swm.policy.AutoCostModel('pusht/lewm')
+model = swm.wm.utils.load_pretrained("pusht/lewm")
 ```
 
-`AutoCostModel` accepts:
-
-- `run_name` — checkpoint path **relative to `$STABLEWM_HOME`**, without the `_object.ckpt` suffix
-- `cache_dir` — optional override for the checkpoint root (defaults to `$STABLEWM_HOME`)
-
-The returned module is in `eval` mode with its PyTorch weights accessible via `.state_dict()`.
+Older archives may contain serialized `_object.ckpt` files. Those are not the
+format consumed by this repository's current `eval.py`; convert or re-export
+them to the `config.json` + single `.pt` layout above before using
+`policy=<task>/<name>`.
 
 ### From the Hugging Face mirror
 
-The HF model repos ship the LeWM checkpoint as a `weights.pt` (state dict) plus a
-`config.json` describing the model. Convert once to produce the `_object.ckpt`
-that `eval.py` expects:
+The HF model repos ship the LeWM checkpoint as a `weights.pt` state dict plus a
+`config.json` describing the model. Download them and place them under
+`$STABLEWM_HOME/checkpoints/<task>/<name>/`:
 
 ```bash
 # download weights.pt + config.json
-hf download quentinll/lewm-pusht --local-dir $STABLEWM_HOME/hf_pusht
+hf download quentinll/lewm-pusht --local-dir $STABLEWM_HOME/datasets/hf_pusht_model
 
-# convert to object checkpoint under $STABLEWM_HOME/pusht/lewm_object.ckpt
-python - <<'PY'
-import json, torch, stable_pretraining as spt
-from pathlib import Path
-from jepa import JEPA
-from module import ARPredictor, Embedder, MLP
-import stable_worldmodel as swm
-
-src = Path(swm.data.utils.get_cache_dir(), "hf_pusht")
-out = Path(swm.data.utils.get_cache_dir(), "pusht", "lewm_object.ckpt")
-
-cfg = json.loads((src / "config.json").read_text())
-encoder = spt.backbone.utils.vit_hf(
-    cfg["encoder"]["size"],
-    patch_size=cfg["encoder"]["patch_size"],
-    image_size=cfg["encoder"]["image_size"],
-    pretrained=False, use_mask_token=False,
-)
-mlp = lambda k: MLP(input_dim=cfg[k]["input_dim"], output_dim=cfg[k]["output_dim"],
-                    hidden_dim=cfg[k]["hidden_dim"], norm_fn=torch.nn.BatchNorm1d)
-model = JEPA(
-    encoder=encoder,
-    predictor=ARPredictor(**cfg["predictor"]),
-    action_encoder=Embedder(**cfg["action_encoder"]),
-    projector=mlp("projector"),
-    pred_proj=mlp("pred_proj"),
-)
-sd = torch.load(src / "weights.pt", map_location="cpu", weights_only=False)
-model.load_state_dict(sd, strict=True)
-out.parent.mkdir(parents=True, exist_ok=True)
-torch.save(model, out)
-PY
+# convert/copy to the local checkpoint layout expected by eval.py
+python tools/convert_hf_lewm.py \
+  --src $STABLEWM_HOME/datasets/hf_pusht_model \
+  --checkpoint-dir $STABLEWM_HOME/checkpoints/pusht/lewm
 ```
 
-After conversion, load via `swm.policy.AutoCostModel('pusht/lewm')` as usual.
+After conversion, run:
+
+```bash
+python eval.py --config-name=pusht.yaml policy=pusht/lewm
+```
 
 ## Contact & Contributions
 

@@ -8,3 +8,4 @@ export STABLEWM_HOME=$PWD
 export HF_HOME=$PWD/.cache/huggingface
 export MPLCONFIGDIR=$PWD/.cache/matplotlib
 export UV_CACHE_DIR=$PWD/.cache/uv
+export SPT_CACHE_DIR=$PWD/.cache/stable-pretraining
