@@ -1,0 +1,10 @@
+source .venv/bin/activate
+
+# Keep the stable-worldmodel cache rooted at the repository.
+# With this layout, datasets live in ./datasets and checkpoints in ./checkpoints.
+export STABLEWM_HOME=$PWD
+
+# Keep tool caches inside the repository instead of writing to ~/.cache or ~/.config.
+export HF_HOME=$PWD/.cache/huggingface
+export MPLCONFIGDIR=$PWD/.cache/matplotlib
+export UV_CACHE_DIR=$PWD/.cache/uv

@@ -1,0 +1,20 @@
+# Local environment
+.venv/
+.vscode/
+.envrc
+
+# Caches
+.cache/
+**/__pycache__/
+
+# Large local artifacts
+datasets/
+checkpoints/
+
+# Runtime outputs
+outputs/
+multirun/
+pusht/
+tworoom/
+cube/
+reacher/
