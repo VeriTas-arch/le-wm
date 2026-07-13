@@ -67,3 +67,17 @@ class SaveCkptCallback(Callback):
             config=self.cfg,
             filename=f'weights_epoch_{epoch}.pt',
         )
+
+
+class StopAtEpochCallback(Callback):
+    """Stop training after a configured epoch while preserving Trainer.max_epochs."""
+
+    def __init__(self, stop_epoch: int | None):
+        super().__init__()
+        self.stop_epoch = stop_epoch
+
+    def on_train_epoch_end(self, trainer, pl_module):
+        if self.stop_epoch is None:
+            return
+        if trainer.current_epoch + 1 >= self.stop_epoch:
+            trainer.should_stop = True

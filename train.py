@@ -67,7 +67,12 @@ def run(cfg):
     import stable_pretraining as spt
     import stable_worldmodel as swm
 
-    from utils import get_column_normalizer, get_img_preprocessor, SaveCkptCallback
+    from utils import (
+        get_column_normalizer,
+        get_img_preprocessor,
+        SaveCkptCallback,
+        StopAtEpochCallback,
+    )
 
     #########################
     ##       dataset       ##
@@ -158,10 +163,11 @@ def run(cfg):
     object_dump_callback = SaveCkptCallback(
         run_name=cfg.output_model_name, cfg=cfg.model, epoch_interval=1,
     )
+    stop_callback = StopAtEpochCallback(stop_epoch=cfg.stop_epoch)
 
     trainer = pl.Trainer(
         **cfg.trainer,
-        callbacks=[object_dump_callback],
+        callbacks=[object_dump_callback, stop_callback],
         num_sanity_val_steps=1,
         logger=logger,
         enable_checkpointing=True,

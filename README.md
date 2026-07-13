@@ -89,6 +89,30 @@ To launch training:
 python train.py data=pusht
 ```
 
+The default training config keeps the original 100-epoch trainer horizon for
+the learning-rate schedule, but stops the run after the paper-style training
+budget:
+
+```yaml
+stop_epoch: 10
+trainer:
+  max_epochs: 100
+```
+
+This matches the paper's reported training budget more closely: training stops
+after 10 epochs, while `LinearWarmupCosineAnnealingLR` is still parameterized as
+if the full schedule lasted 100 epochs. Do not reproduce the paper by simply
+changing `trainer.max_epochs` to 10 in an otherwise 100-epoch config; that also
+compresses the cosine decay and drives the learning rate close to zero by epoch
+10. To train longer without changing the LR horizon, override only
+`stop_epoch`:
+
+```bash
+python train.py data=pusht stop_epoch=20
+```
+
+To change the LR horizon itself, override `trainer.max_epochs`.
+
 Checkpoints are saved under `$STABLEWM_HOME/checkpoints/<output_model_name>/`.
 By default, `output_model_name` is `${data.run_name}/lewm`, so each task gets
 its own eval-ready folder. For PushT, training writes:
@@ -103,7 +127,7 @@ $STABLEWM_HOME/checkpoints/pusht/lewm/epochs/weights_epoch_1.pt
 The top-level `weights.pt` is overwritten at each save interval and can be
 loaded directly by `eval.py`. Historical epoch snapshots are kept under
 `epochs/`; load one explicitly with a path such as
-`policy=pusht/lewm/epochs/weights_epoch_100.pt`.
+`policy=pusht/lewm/epochs/weights_epoch_10.pt`.
 
 To resume training from a Lightning checkpoint, pass an explicit checkpoint
 path:
